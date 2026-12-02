@@ -255,7 +255,9 @@ doc.addEventListener('click', (event) => {
   const anchor = (event.target as HTMLElement | null)?.closest('a')
   if (!anchor || !doc.contains(anchor)) return
   event.preventDefault()
-  followLink(anchor.getAttribute('href') || '')
+  const tab = tabs[active]
+  if (anchor.dataset.wiki && tab) api.openWiki(tab.path, decodePath(anchor.dataset.wiki))
+  else followLink(anchor.getAttribute('href') || '')
 })
 
 document.addEventListener('contextmenu', (event) => {
@@ -481,6 +483,8 @@ type MenuRequest = {
   filePath?: string
   tabIndex?: number
   href?: string
+  /** Name in an Obsidian [[wikilink]], found by the main process. */
+  wiki?: string
   tex?: string
   code?: string
   block?: Element
@@ -540,6 +544,7 @@ function menuRequest(target: Element, x: number, y: number): MenuRequest | null 
   const selection = selectionWithin(doc)
   const link = inDoc ? target.closest('a[href]') : null
   const href = link?.getAttribute('href') ?? undefined
+  const wiki = link instanceof HTMLElement && link.dataset.wiki ? decodePath(link.dataset.wiki) : undefined
   const tex = inDoc ? (target.closest<HTMLElement>('[data-tex]')?.dataset.tex ?? undefined) : undefined
   const code = inDoc ? codeAt(target) : undefined
   const image = inDoc ? target.closest('img') : null
@@ -568,6 +573,7 @@ function menuRequest(target: Element, x: number, y: number): MenuRequest | null 
     selection,
     filePath: tab.path,
     href,
+    wiki,
     tex,
     code: code?.text,
     block: code?.block,
@@ -605,10 +611,12 @@ function runMenuCommand(command: MenuCommand, request: MenuRequest): void {
     case 'find-selection':
       return findText(request.selection.replace(/\s+/g, ' ').trim())
     case 'open-link':
-      if (request.href) followLink(request.href)
+      if (request.wiki && tab) api.openWiki(tab.path, request.wiki)
+      else if (request.href) followLink(request.href)
       return
     case 'reveal-link':
-      if (request.href && tab) api.revealLink(tab.path, request.href)
+      if (request.wiki && tab) api.openWiki(tab.path, request.wiki, true)
+      else if (request.href && tab) api.revealLink(tab.path, request.href)
       return
     case 'copy-link':
       return copy(request.href, '已拷贝链接地址')
@@ -1196,6 +1204,7 @@ async function showActive(jumpToFind: boolean): Promise<void> {
   if (!finder.hidden && findQuery) runSearch(jumpToFind)
   try {
     await document.fonts.ready
+    await resolveWikiImages(tab, token)
     await renderDiagrams(doc, theme)
     await waitImages(doc)
   } catch {
@@ -1227,12 +1236,45 @@ function rewriteImages(tab: Tab): void {
     if (!src || /^(https?:|data:|localimg:)/i.test(src)) continue
     const abs = resolveAgainst(baseDir, src)
     image.src = localImageUrl(abs, tab.mtimeMs)
-    image.addEventListener('error', () => {
-      const note = document.createElement('p')
-      note.className = 'img-fallback'
-      note.textContent = `图片无法加载：${image.alt || src}`
-      image.replaceWith(note)
-    })
+    image.addEventListener('error', () => replaceImage(image, `图片无法加载：${image.alt || src}`))
+  }
+}
+
+function replaceImage(image: HTMLImageElement, message: string): void {
+  const note = document.createElement('p')
+  note.className = 'img-fallback'
+  note.textContent = message
+  image.replaceWith(note)
+}
+
+/**
+ * Gives Obsidian ![[embed]] images their src once the main process has found
+ * the files, and dims [[wikilinks]] to notes that do not exist yet, as
+ * Obsidian does.
+ */
+async function resolveWikiImages(tab: Tab, token: number): Promise<void> {
+  const images = [...doc.querySelectorAll<HTMLImageElement>('img[data-wiki]')]
+  const links = [...doc.querySelectorAll<HTMLAnchorElement>('a[data-wiki]')]
+  if (!images.length && !links.length) return
+  const nameOf = (node: HTMLElement): string => decodePath(node.dataset.wiki || '')
+  const names = [...new Set([...images, ...links].map(nameOf))]
+  const found = await api.resolveWiki(tab.path, names)
+  if (token !== renderToken) return
+  const fileFor = (node: HTMLElement): string | null => found[names.indexOf(nameOf(node))] ?? null
+  for (const link of links) {
+    if (fileFor(link)) continue
+    link.classList.add('is-unresolved')
+    link.title = `还没有「${nameOf(link)}」这份文件`
+  }
+  for (const image of images) {
+    const name = nameOf(image)
+    const file = fileFor(image)
+    if (!file) {
+      replaceImage(image, `找不到图片：${name}`)
+      continue
+    }
+    image.addEventListener('error', () => replaceImage(image, `图片无法加载：${name}`))
+    image.src = localImageUrl(file, tab.mtimeMs)
   }
 }
 

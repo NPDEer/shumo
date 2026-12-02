@@ -40,6 +40,7 @@ import {
   watchFile
 } from './files'
 import { installMenu, type MenuHandlers } from './menu'
+import { resolveWikiTargets } from './wiki'
 import { runLifecycleTest } from './lifecycle'
 import { runSelfTest } from './selftest'
 import { getSettings, loadSettings, resolvedTheme, shortenPath, updateSettings } from './settings'
@@ -257,6 +258,31 @@ function installIpc(): void {
     if (typeof from !== 'string' || typeof href !== 'string') return
     const target = resolveLocalLink(from, href)
     revealFile(win, target ? canonical(target) : null)
+  })
+
+  // Obsidian ![[embed]] images: the page sends the names, the main process
+  // finds the files in the note's vault.
+  ipcMain.handle('resolve-wiki', (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') return []
+    const from = (payload as { from?: unknown }).from
+    const names = (payload as { names?: unknown }).names
+    if (typeof from !== 'string' || !path.isAbsolute(from) || !Array.isArray(names)) return []
+    const targets = names.filter((name): name is string => typeof name === 'string').slice(0, 500)
+    return resolveWikiTargets(from, targets)
+  })
+
+  ipcMain.on('open-wiki', (event, payload: unknown) => {
+    const win = windowFromSender(event.sender)
+    if (!payload || typeof payload !== 'object') return
+    const { from, target, reveal } = payload as { from?: unknown; target?: unknown; reveal?: unknown }
+    if (typeof from !== 'string' || !path.isAbsolute(from) || typeof target !== 'string') return
+    const [found] = resolveWikiTargets(from, [target])
+    if (!found) {
+      liveWindow(win)?.webContents.send('status', `找不到「${target}」`)
+      return
+    }
+    if (reveal !== true && isMarkdownFile(found)) void openPaths(liveWindow(win), [found], true)
+    else revealFile(win, canonical(found))
   })
 
   ipcMain.on('reveal-path', (event, filePath: unknown) => {

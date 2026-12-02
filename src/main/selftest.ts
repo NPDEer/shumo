@@ -454,6 +454,15 @@ async function exerciseLinksAndMenus(win: BrowserWindow, report: Record<string, 
   if (after.url !== before || !after.doc) throw new Error(`点非 Markdown 链接后离开了阅读页：${JSON.stringify(after)}`)
   if (!after.status.includes('不存在')) throw new Error(`点不存在的文件链接没有提示：${after.status}`)
 
+  const embed = await win.webContents.executeJavaScript(`(() => {
+    const image = document.querySelector('#doc img.wiki-image')
+    return image ? { src: image.getAttribute('src') ?? '', width: image.getAttribute('width'), loaded: image.complete && image.naturalWidth > 0 } : null
+  })()`)
+  report.wikiEmbed = embed
+  if (!embed || !embed.src.startsWith('localimg:') || !embed.loaded || embed.width !== '240') {
+    throw new Error(`Obsidian 嵌入图片没有显示：${JSON.stringify(embed)}`)
+  }
+
   const menus = await win.webContents.executeJavaScript(`(() => {
     const at = (selector) => window.shumoTest.menuAt(selector)
     return {

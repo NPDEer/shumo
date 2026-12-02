@@ -182,6 +182,10 @@ Chebyshev 节点在端点聚集，这正是谱方法压低 Runge 现象的原因
 
 ![Chebyshev 节点在端点附近聚集](figures/nodes.svg)
 
+同一张图用 Obsidian 的嵌入写法 `![[nodes.svg|240]]`，只写文件名，在子文件夹里也能找到：
+
+![[nodes.svg|240]]
+
 ## 仍要核对的事
 
 ### 边界提升

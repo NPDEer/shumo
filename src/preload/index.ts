@@ -104,6 +104,12 @@ const api = {
   revealLink(from: string, href: string): void {
     ipcRenderer.send('reveal-link', { from, href })
   },
+  resolveWiki(from: string, names: string[]): Promise<(string | null)[]> {
+    return ipcRenderer.invoke('resolve-wiki', { from, names }) as Promise<(string | null)[]>
+  },
+  openWiki(from: string, target: string, reveal = false): void {
+    ipcRenderer.send('open-wiki', { from, target, reveal })
+  },
   revealPath(filePath: string): void {
     ipcRenderer.send('reveal-path', filePath)
   },

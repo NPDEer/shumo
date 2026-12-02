@@ -14,6 +14,9 @@ import { removeRecent } from '../src/shared/recent.ts'
 import { TOC_WIDTH_DEFAULT, clampTocWidth } from '../src/shared/layout.ts'
 import { declareUndeclared } from '../scripts/pseudocode-strict.mjs'
 import { classifyLink, linkPath } from '../src/shared/links.ts'
+import { parseWiki } from '../src/shared/wikilinks.ts'
+import { resolveWikiTargets, vaultRoot, wikiCandidates } from '../src/main/wiki.ts'
+import os from 'node:os'
 import { contextMenuItems, isMenuEntries, selectionLabel, type MenuContext, type MenuEntry } from '../src/shared/contextmenu.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -724,4 +727,61 @@ test('inline and display formulas keep their tex source', () => {
 test('algorithm block keeps its latex source', () => {
   const safe = clean(renderMarkdown(algorithmFence).html)
   assert.match(safe, /class="algorithm-block[^"]*"[^>]*data-source="/)
+})
+
+test('obsidian image embed becomes an image waiting for its file', () => {
+  const safe = clean(renderMarkdown('![[rosm_fig1.png]]').html)
+  assert.match(safe, /<img class="wiki-image" data-wiki="[^"]+" alt="rosm_fig1.png">/)
+})
+
+test('embed size and alias follow obsidian', () => {
+  assert.deepEqual(parseWiki('fig.png|300x200', true), { embed: true, target: 'fig.png', heading: '', label: 'fig.png', width: 300, height: 200 })
+  assert.equal(parseWiki('fig.png|图 1', true)?.label, '图 1')
+})
+
+test('wikilinks to notes, headings and aliases render as links', () => {
+  const safe = clean(renderMarkdown('[[survey]]、[[笔记#方法|方法]]、[[#收敛 速度|上文]]').html)
+  assert.match(safe, /<a class="wikilink" href="survey.md" data-wiki="[^"]+">survey<\/a>/)
+  assert.match(safe, /href="笔记.md" data-wiki="[^"]+" data-heading="方法">方法<\/a>/)
+  assert.match(safe, /<a href="#收敛-速度">上文<\/a>/)
+})
+
+test('wikilinks stay literal inside code', () => {
+  const safe = clean(renderMarkdown('`[[a]]` 和\n\n```\n![[b.png]]\n```').html)
+  assert.equal(safe.includes('wikilink') || safe.includes('wiki-image'), false)
+})
+
+test('a name without extension is a note', () => {
+  assert.deepEqual(wikiCandidates('Zolotarev 有理逼近'), ['Zolotarev 有理逼近.md'])
+  assert.deepEqual(wikiCandidates('figs/a.png'), ['figs/a.png', 'figs/a.png.md'])
+})
+
+function makeVault(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shumo-wiki-'))
+  fs.mkdirSync(path.join(root, '.git'))
+  fs.mkdirSync(path.join(root, 'notes', 'figs'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'other', 'figs'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'notes', 'reading.md'), '# x')
+  fs.writeFileSync(path.join(root, 'notes', 'figs', 'Fig1.png'), 'png')
+  fs.writeFileSync(path.join(root, 'other', 'figs', 'fig1.png'), 'png')
+  fs.writeFileSync(path.join(root, 'survey.md'), '# s')
+  return root
+}
+
+test('embedded image is found in a subfolder of the note, closest first', () => {
+  const root = makeVault()
+  const note = path.join(root, 'notes', 'reading.md')
+  assert.deepEqual(resolveWikiTargets(note, ['fig1.png']), [path.join(root, 'notes', 'figs', 'Fig1.png')])
+})
+
+test('wikilink to a note elsewhere in the checkout is found', () => {
+  const root = makeVault()
+  const note = path.join(root, 'notes', 'reading.md')
+  assert.deepEqual(resolveWikiTargets(note, ['survey', 'missing.png']), [path.join(root, 'survey.md'), null])
+})
+
+test('an .obsidian folder marks the vault before a git checkout', () => {
+  const root = makeVault()
+  fs.mkdirSync(path.join(root, 'notes', '.obsidian'))
+  assert.equal(vaultRoot(path.join(root, 'notes', 'figs')), path.join(root, 'notes'))
 })

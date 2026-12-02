@@ -623,3 +623,13 @@ html.dark .hljs-deletion { color: #ff6961; background: rgba(255, 105, 97, 0.12);
 #doc .ps-root .ps-algorithmic.with-linenum .ps-line.ps-code > span {
   text-indent: 0;
 }
+
+/* Obsidian [[wikilinks]] to notes that do not exist yet are dimmed, as in Obsidian. */
+#doc a.wikilink.is-unresolved {
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+#doc img.wiki-image[width]:not([height]) {
+  height: auto;
+}

@@ -31,6 +31,7 @@ import diff from 'highlight.js/lib/languages/diff'
 import type { Heading } from './types'
 import { encodePath } from './pathutil'
 import { isAlgorithmFence, typesetAlgorithm } from './algorithm'
+import { isImageEmbed, parseWiki, wikiEnd, wikiHref, type WikiLink } from './wikilinks'
 
 hljs.registerLanguage('python', python)
 hljs.registerLanguage('javascript', javascript)
@@ -218,6 +219,37 @@ function mathBrackets(state: InlineState, silent: boolean): boolean {
   return true
 }
 
+/** Obsidian [[wikilink]] and ![[embed]], parsed before markdown-it's own links. */
+function wikilinkRule(state: { src: string; pos: number; posMax: number; push: (type: string, tag: string, nesting: number) => { meta: unknown } }, silent: boolean): boolean {
+  const start = state.pos
+  const first = state.src[start]
+  if (first !== '!' && first !== '[') return false
+  const end = wikiEnd(state.src, start)
+  if (end < 0 || end > state.posMax) return false
+  const embed = first === '!'
+  const link = parseWiki(state.src.slice(start + (embed ? 3 : 2), end - 2), embed)
+  if (!link) return false
+  if (!silent) state.push('wikilink', '', 0).meta = link
+  state.pos = end
+  return true
+}
+
+/**
+ * An embedded image carries its name in data-wiki and gets its src once the
+ * main process has found the file. Links to notes and other files carry the
+ * name too; a click asks the main process where it is.
+ */
+function renderWikiLink(link: WikiLink): string {
+  if (isImageEmbed(link)) {
+    const size = `${link.width ? ` width="${link.width}"` : ''}${link.height ? ` height="${link.height}"` : ''}`
+    return `<img class="wiki-image" data-wiki="${encodePath(link.target)}" alt="${escapeHtml(link.label)}"${size}>`
+  }
+  if (!link.target) return `<a href="#${escapeHtml(slugify(plainHeading(link.heading)))}">${escapeHtml(link.label)}</a>`
+  const heading = link.heading ? ` data-heading="${escapeHtml(link.heading)}"` : ''
+  const klass = link.embed ? 'wikilink wiki-embed-link' : 'wikilink'
+  return `<a class="${klass}" href="${escapeHtml(wikiHref(link.target))}" data-wiki="${encodePath(link.target)}"${heading}>${escapeHtml(link.label)}</a>`
+}
+
 function slugify(text: string): string {
   const slug = text
     .normalize('NFKC')
@@ -385,6 +417,8 @@ function createMarkdown(headings: Heading[]) {
   // later inline rules run. These delimiters have to be recognized first.
   // Dollar math stays on the upstream rule, which is registered after escape.
   md.inline.ruler.before('escape', 'math_brackets', mathBrackets as never)
+  md.inline.ruler.before('link', 'wikilink', wikilinkRule as never)
+  md.renderer.rules.wikilink = (tokens, idx) => renderWikiLink(tokens[idx]?.meta as WikiLink)
   md.renderer.rules.front_matter = (tokens, idx) => renderFrontMatter(tokens[idx]?.meta, tokens[idx]?.map?.[0])
 
   const defaultLink = md.renderer.rules.link_open
