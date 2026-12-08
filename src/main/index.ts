@@ -10,6 +10,7 @@ import {
   protocol,
   session,
   shell,
+  systemPreferences,
   type WebContents
 } from 'electron'
 import fs from 'node:fs'
@@ -20,6 +21,7 @@ import { isMarkdownFile } from '../shared/pathutil'
 import { classifyLink, linkPath } from '../shared/links'
 import { isMenuEntries, type MenuEntry } from '../shared/contextmenu'
 import { removeRecent } from '../shared/recent'
+import { titleBarAction } from '../shared/titlebar'
 import {
   usesGlass,
   windowBackgroundFor,
@@ -288,6 +290,23 @@ function installIpc(): void {
   ipcMain.on('reveal-path', (event, filePath: unknown) => {
     if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return
     revealFile(windowFromSender(event.sender), canonical(filePath))
+  })
+
+  // Double-clicking the gutters around the panels acts like the title bar.
+  ipcMain.on('zoom-window', (event) => {
+    const win = windowFromSender(event.sender)
+    if (!win || win.isFullScreen()) return
+    const mac = process.platform === 'darwin'
+    const action = titleBarAction(
+      process.platform,
+      mac ? systemPreferences.getUserDefault('AppleActionOnDoubleClick', 'string') : '',
+      mac && systemPreferences.getUserDefault('AppleMiniaturizeOnDoubleClick', 'boolean')
+    )
+    if (action === 'minimize') win.minimize()
+    else if (action === 'zoom') {
+      if (win.isMaximized()) win.unmaximize()
+      else win.maximize()
+    }
   })
 
   ipcMain.on('copy-text', (_event, text: unknown) => {

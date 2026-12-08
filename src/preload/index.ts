@@ -110,6 +110,9 @@ const api = {
   openWiki(from: string, target: string, reveal = false): void {
     ipcRenderer.send('open-wiki', { from, target, reveal })
   },
+  zoomWindow(): void {
+    ipcRenderer.send('zoom-window')
+  },
   revealPath(filePath: string): void {
     ipcRenderer.send('reveal-path', filePath)
   },

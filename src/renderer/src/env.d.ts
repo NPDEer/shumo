@@ -24,6 +24,7 @@ export type ShumoApi = {
   revealLink: (from: string, href: string) => void
   resolveWiki: (from: string, names: string[]) => Promise<(string | null)[]>
   openWiki: (from: string, target: string, reveal?: boolean) => void
+  zoomWindow: () => void
   revealPath: (filePath: string) => void
   copyText: (text: string) => void
   copyImageAt: (x: number, y: number) => void

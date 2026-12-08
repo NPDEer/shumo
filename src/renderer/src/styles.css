@@ -1,7 +1,7 @@
 /*
  * App shell in the spirit of macOS 26 Liquid Glass. On macOS the window is
  * transparent and sits on the system vibrancy material (see usesGlass in
- * src/shared/types.ts); the sidebar, toolbar capsules, status and find bar
+ * src/shared/types.ts); the sidebar, toolbar capsules, notice and find bar
  * are glass layers drawn here. The reading pane stays opaque so formulas
  * and tables keep full contrast. Elsewhere the window gets an opaque --win.
  * --bg is the reading pane and must equal WINDOW_BACKGROUND (unit-tested).
@@ -659,30 +659,31 @@ html[data-glass="on"] .pane:has(.welcome:not([hidden])) .topbar { padding-left: 
 .doc-error p { color: var(--text-soft); }
 .error-path { color: var(--muted); font-family: var(--mono); font-size: 0.8em; overflow-wrap: anywhere; }
 
-/* ── Status capsule ─────────────────────────────────────── */
+/* ── Notice ─────────────────────────────────────────────── */
 
-.status {
+/* Shown for a moment after an action, then hidden again. */
+.toast {
   position: absolute;
   z-index: 9;
   right: 12px;
   bottom: 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: min(560px, calc(100% - 24px));
-  height: 24px;
-  padding: 0 12px;
+  max-width: min(420px, calc(100% - 24px));
+  padding: 4px 12px;
   border-radius: 999px;
   color: var(--text-soft);
   font-size: 11px;
+  line-height: 16px;
   background: var(--glass-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: toast-in 160ms ease-out;
 }
-.status-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.status-state { flex: none; }
-.status-state:empty { display: none; }
-/* Nothing to report on the home page. */
-.pane:has(.welcome:not([hidden])) .status { display: none; }
+.toast[hidden] { display: none; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
 
 /* ── Find capsule ───────────────────────────────────────── */
 
@@ -794,7 +795,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   .tool { width: 26px; }
   .tool-group .tool { width: 22px; }
   .font-label { min-width: 1.8em; }
-  .status-path { display: none; }
 }
 /* A preview squeezed by the source split keeps more room for inline math. */
 @container (max-width: 360px) {

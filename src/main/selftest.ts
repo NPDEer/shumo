@@ -1,4 +1,5 @@
-import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
+import { app, clipboard, ipcMain, systemPreferences, type BrowserWindow } from 'electron'
+import { titleBarAction } from '../shared/titlebar'
 import fs from 'node:fs'
 import path from 'node:path'
 import { updateSettings } from './settings'
@@ -350,6 +351,8 @@ export async function runSelfTest(win: BrowserWindow, firstReady: Promise<void>)
     await roundTripWelcome(win, shotDir, report)
     await exerciseScrollSync(win, shotDir, report)
     await exerciseRecovery(win, report)
+    // Last: zooming the window disturbs the size the layout checks above rely on.
+    await exerciseFrameDoubleClick(win, report)
 
     fs.writeFileSync(path.join(shotDir, 'selftest-report-v111.json'), JSON.stringify(report, null, 2))
     console.log('SELFTEST ok')
@@ -448,11 +451,14 @@ async function exerciseLinksAndMenus(win: BrowserWindow, report: Record<string, 
   const after = await win.webContents.executeJavaScript(`({
     url: location.href,
     doc: !!document.querySelector('#doc h1'),
-    status: document.getElementById('status-state')?.textContent ?? ''
+    status: document.getElementById('toast')?.textContent ?? '',
+    toastShown: !document.getElementById('toast')?.hidden,
+    oldStatusBar: !!document.querySelector('.status')
   })`)
   report.fileLink = { before, ...after }
   if (after.url !== before || !after.doc) throw new Error(`点非 Markdown 链接后离开了阅读页：${JSON.stringify(after)}`)
   if (!after.status.includes('不存在')) throw new Error(`点不存在的文件链接没有提示：${after.status}`)
+  if (!after.toastShown || after.oldStatusBar) throw new Error(`提示没有以浮层显示，或底部状态栏还在：${JSON.stringify(after)}`)
 
   const embed = await win.webContents.executeJavaScript(`(() => {
     const image = document.querySelector('#doc img.wiki-image')
@@ -517,6 +523,41 @@ async function exerciseLinksAndMenus(win: BrowserWindow, report: Record<string, 
 }
 
 /** A window whose page is lost reloads the reader with the same files open. */
+/**
+ * Double-clicking the gutter around the panels zooms the window, as the title
+ * bar does; a double-click inside the page does not. Skipped when macOS is
+ * set to minimize or do nothing on a title bar double-click.
+ */
+async function exerciseFrameDoubleClick(win: BrowserWindow, report: Record<string, unknown>): Promise<void> {
+  const setting = process.platform === 'darwin' ? systemPreferences.getUserDefault('AppleActionOnDoubleClick', 'string') : ''
+  if (titleBarAction(process.platform, setting) !== 'zoom') {
+    report.frameDoubleClick = `跳过：系统设置为 ${setting}`
+    return
+  }
+  const dblclick = (selector: string): Promise<unknown> =>
+    win.webContents.executeJavaScript(
+      `document.querySelector(${JSON.stringify(selector)})?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`
+    )
+  const bounds = win.getBounds()
+  const start = win.isMaximized()
+  await dblclick('#doc p')
+  await pause(400)
+  const afterPage = win.isMaximized()
+  await dblclick('.workspace')
+  await pause(800)
+  const afterGutter = win.isMaximized()
+  await dblclick('.workspace')
+  await pause(800)
+  const restored = win.isMaximized()
+  report.frameDoubleClick = { start, afterPage, afterGutter, restored, bounds, after: win.getBounds() }
+  win.setBounds(bounds)
+  await pause(300)
+  if (afterPage !== start) throw new Error('在正文里双击也缩放了窗口')
+  if (afterGutter === start || restored !== start) {
+    throw new Error(`双击窗口边缘没有切换最大化：${JSON.stringify(report.frameDoubleClick)}`)
+  }
+}
+
 async function exerciseRecovery(win: BrowserWindow, report: Record<string, unknown>): Promise<void> {
   const tabsBefore = await win.webContents.executeJavaScript(
     `[...document.querySelectorAll('#tabs .tab-name')].map((item) => item.title)`

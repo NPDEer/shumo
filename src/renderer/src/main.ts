@@ -103,10 +103,7 @@ appRoot.innerHTML = `
           </div>
         </div>
       </header>
-      <footer class="status glass">
-        <span id="status-path" class="status-path"></span>
-        <span id="status-state" class="status-state" role="status"></span>
-      </footer>
+      <div id="toast" class="toast glass" role="status" aria-live="polite" hidden></div>
       <form id="finder" class="finder glass" hidden role="search">
         <label class="finder-field">${icons.search}<input id="find-input" type="search" placeholder="在文稿中查找" aria-label="在文稿中查找" /></label>
         <span id="find-count" class="find-count"></span>
@@ -125,8 +122,7 @@ const toc = must('#toc')
 const scroller = must('#scroller')
 const welcome = must('#welcome')
 const doc = must('#doc')
-const statusPath = must('#status-path')
-const statusState = must('#status-state')
+const toast = must('#toast')
 const finder = must('#finder')
 const findInput = must('#find-input') as HTMLInputElement
 const findCount = must('#find-count')
@@ -260,6 +256,14 @@ doc.addEventListener('click', (event) => {
   else followLink(anchor.getAttribute('href') || '')
 })
 
+// The gutters around the sidebar and the page are the window's frame:
+// double-clicking them does what double-clicking a title bar does. The
+// toolbar strip is a native drag region and macOS handles it already.
+appRoot.addEventListener('dblclick', (event) => {
+  const target = event.target
+  if (target === appRoot || (target instanceof Element && target.matches('.workspace'))) api.zoomWindow()
+})
+
 document.addEventListener('contextmenu', (event) => {
   const target = event.target
   if (!(target instanceof Element)) return
@@ -343,10 +347,7 @@ api.onFileUpdated((file) => {
   tab.size = file.size
   tab.error = undefined
   tab.name = file.name
-  if (viewing) {
-    setStatus('已刷新')
-    void showActive(false)
-  }
+  if (viewing) void showActive(false)
 })
 api.onFileMissing((payload) => {
   const tab = tabs.find((item) => item.path === payload.path)
@@ -1087,8 +1088,6 @@ function showWelcome(): void {
   docTitle.textContent = ''
   docTitle.hidden = true
   paintTabs()
-  statusPath.textContent = tabs.length ? '首页' : '未打开文稿'
-  statusState.textContent = ''
   document.title = '数墨'
   homeButton.setAttribute('aria-current', 'page')
   paintTocButton()
@@ -1163,12 +1162,9 @@ async function showActive(jumpToFind: boolean): Promise<void> {
   paintTabs()
   docTitle.hidden = true
   document.title = `${tabLabel(tab)} — 数墨`
-  statusPath.textContent = tab.path
-  statusPath.title = tab.path
   if (tab.error) {
     doc.innerHTML = `<div class="doc-error"><h1>无法打开</h1><p>${escapeText(tab.error)}</p><p class="error-path">${escapeText(tab.path)}</p></div>`
     renderToc([])
-    statusState.textContent = tab.error
     started = true
     api.notifyReady()
     return
@@ -1176,7 +1172,6 @@ async function showActive(jumpToFind: boolean): Promise<void> {
   if (!tab.content.trim()) {
     doc.innerHTML = `<div class="doc-error"><h1>空白文稿</h1><p>这份文件还没有内容。保存之后，这里会自动刷新。</p></div>`
     renderToc([])
-    statusState.textContent = '监视中'
     started = true
     api.notifyReady()
     return
@@ -1222,9 +1217,6 @@ async function showActive(jumpToFind: boolean): Promise<void> {
   tab.sourceScroll = sourcePane.scrollTop
   if (sourceOpen) alignSourceToPreview()
   markActiveHeading()
-  if (!statusState.textContent || statusState.textContent === '已刷新') {
-    statusState.textContent = '保存后自动刷新'
-  } else if (!tab.error) statusState.textContent = '保存后自动刷新'
   started = true
   api.notifyReady()
 }
@@ -1575,11 +1567,13 @@ function clampFont(size: number): number {
   return Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(size)))
 }
 
+/** A short notice ("已拷贝", "链接的文件不存在") that fades after a moment. */
 function setStatus(message: string): void {
-  statusState.textContent = message
+  toast.textContent = message
+  toast.hidden = false
   window.clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {
-    if (tabs[active] && !tabs[active]?.error) statusState.textContent = '保存后自动刷新'
+    toast.hidden = true
   }, 2400)
 }
 

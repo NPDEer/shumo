@@ -17,6 +17,7 @@ import { classifyLink, linkPath } from '../src/shared/links.ts'
 import { parseWiki } from '../src/shared/wikilinks.ts'
 import { resolveWikiTargets, vaultRoot, wikiCandidates } from '../src/main/wiki.ts'
 import os from 'node:os'
+import { titleBarAction } from '../src/shared/titlebar.ts'
 import { contextMenuItems, isMenuEntries, selectionLabel, type MenuContext, type MenuEntry } from '../src/shared/contextmenu.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -784,4 +785,21 @@ test('an .obsidian folder marks the vault before a git checkout', () => {
   const root = makeVault()
   fs.mkdirSync(path.join(root, 'notes', '.obsidian'))
   assert.equal(vaultRoot(path.join(root, 'notes', 'figs')), path.join(root, 'notes'))
+})
+
+test('double-clicking the window frame follows the macOS title bar setting', () => {
+  assert.equal(titleBarAction('darwin', 'Maximize'), 'zoom')
+  assert.equal(titleBarAction('darwin', 'Fill'), 'zoom')
+  assert.equal(titleBarAction('darwin', 'Minimize'), 'minimize')
+  assert.equal(titleBarAction('darwin', 'None'), 'none')
+})
+
+test('double-clicking the window frame uses the older minimize setting when the new one is unset', () => {
+  assert.equal(titleBarAction('darwin', '', true), 'minimize')
+  assert.equal(titleBarAction('darwin', ''), 'zoom')
+})
+
+test('double-clicking the window frame zooms on Windows and Linux', () => {
+  assert.equal(titleBarAction('win32', 'Minimize'), 'zoom')
+  assert.equal(titleBarAction('linux', ''), 'zoom')
 })
