@@ -31,15 +31,36 @@ def lerp(a, b, t: float):
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-def tile_outline(steps: int = 720) -> list:
-    """The macOS icon shape: 824 wide, centred on a 1024 canvas."""
-    points = []
-    for i in range(steps):
-        c, s = math.cos(math.tau * i / steps), math.sin(math.tau * i / steps)
-        points.append(
-            (512 + 412 * math.copysign(abs(c) ** 0.4, c), 512 + 412 * math.copysign(abs(s) ** 0.4, s))
-        )
-    return points
+# Apple's continuous corner, from the top edge to the left edge, in units of
+# the corner radius: a start point, then cubic curves (two controls, end).
+CORNER_START = (1.52866483, 0)
+CORNER_CURVES = [
+    ((1.08849323, 0), (0.86840689, 0), (0.63149399, 0.07491100)),
+    ((0.37282392, 0.16905899), (0.16905899, 0.37282401), (0.07491100, 0.63149399)),
+    ((0, 0.86840701), (0, 1.08849299), (0, 1.52866483)),
+]
+
+
+def tile_outline(steps: int = 32) -> list:
+    """
+    The macOS icon shape: 824 wide, corner radius 185.4, centred on a 1024
+    canvas. macOS 26 shrinks an icon onto a grey plate when its outline
+    differs from this one, even slightly.
+    """
+    half, radius = 412, 185.4
+    corner = [CORNER_START]
+    for c1, c2, end in CORNER_CURVES:
+        start = corner[-1]
+        for i in range(1, steps + 1):
+            t = i / steps
+            a, b, c = lerp(start, c1, t), lerp(c1, c2, t), lerp(c2, end, t)
+            corner.append(lerp(lerp(a, b, t), lerp(b, c, t), t))
+    inset = [(half - x * radius, half - y * radius) for x, y in corner]
+    top_left = [(512 - x, 512 - y) for x, y in inset]
+    bottom_left = [(512 - x, 512 + y) for x, y in reversed(inset)]
+    bottom_right = [(512 + x, 512 + y) for x, y in inset]
+    top_right = [(512 + x, 512 - y) for x, y in reversed(inset)]
+    return top_left + bottom_left + bottom_right + top_right
 
 
 # The serif M. A 2-tuple is a corner, a 4-tuple a curve (control point, end).
