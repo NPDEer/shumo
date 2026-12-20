@@ -22,7 +22,7 @@ export const icons = {
   search: svg('<circle cx="7" cy="7" r="4.25"/><path d="m10.2 10.2 3.3 3.3"/>'),
   doc: svg('<path d="M4 1.75h5L12.5 5.25v8a1 1 0 0 1-1 1h-7.5a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1z"/><path d="M8.75 1.75v3.75h3.75M5.5 8.5h5M5.5 11h3.5"/>', 'doc-icon'),
   brand:
-    '<svg class="brand-mark" viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4" fill="#1d1a17"/><circle cx="8" cy="8" r="5" fill="#f3efe6"/><path d="M8 4.7 10.7 10H5.3z" fill="#8e3f2f"/></svg>'
+    '<svg class="brand-mark" viewBox="0 0 16 16" aria-hidden="true"><rect x=".5" y=".5" width="15" height="15" rx="3.8" fill="#fff" stroke="#b9c4d1"/><path transform="translate(8 8) scale(.02) translate(-512 -512)" fill="#1d2430" d="M222 300H388L524 606L652 300H802V340H748V684H802V724H592V684H646V430L528 724H484L338 410V684H392V724H222V684H276V340H222Z"/></svg>'
 } as const
 
 /** Icon followed by a label that only screen readers (and textContent) see. */

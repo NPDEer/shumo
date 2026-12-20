@@ -27,68 +27,78 @@ def write_png(path: Path, width: int, height: int, pixels: bytes) -> None:
     path.write_bytes(png)
 
 
-def blend(dst, src, coverage: float) -> tuple[int, int, int, int]:
-    a = coverage * src[3] / 255
-    out_a = a + dst[3] / 255 * (1 - a)
-    if out_a <= 0:
-        return (0, 0, 0, 0)
-    def ch(i):
-        return round((src[i] * a + dst[i] * dst[3] / 255 * (1 - a)) / out_a)
-    return (ch(0), ch(1), ch(2), round(out_a * 255))
+def lerp(a, b, t: float):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-def sd_round_box(px: float, py: float, half: float, radius: float) -> float:
-    qx = abs(px) - (half - radius)
-    qy = abs(py) - (half - radius)
-    return math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - radius
+def tile_outline(steps: int = 720) -> list:
+    """The macOS icon shape: 824 wide, centred on a 1024 canvas."""
+    points = []
+    for i in range(steps):
+        c, s = math.cos(math.tau * i / steps), math.sin(math.tau * i / steps)
+        points.append(
+            (512 + 412 * math.copysign(abs(c) ** 0.4, c), 512 + 412 * math.copysign(abs(s) ** 0.4, s))
+        )
+    return points
 
 
-def point_in_triangle(px: float, py: float, a, b, c) -> bool:
-    def sign(p1, p2, p3):
-        return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
-    d1 = sign((px, py), a, b)
-    d2 = sign((px, py), b, c)
-    d3 = sign((px, py), c, a)
-    has_neg = d1 < 0 or d2 < 0 or d3 < 0
-    has_pos = d1 > 0 or d2 > 0 or d3 > 0
-    return not (has_neg and has_pos)
+# The serif M. A 2-tuple is a corner, a 4-tuple a curve (control point, end).
+LETTER_M = [
+    (222, 300), (388, 300), (524, 606), (652, 300), (802, 300), (802, 328),
+    (742, 332, 742, 362), (742, 662), (742, 692, 802, 696), (802, 724),
+    (598, 724), (598, 696), (658, 692, 658, 662), (658, 412), (524, 724),
+    (496, 724), (326, 384), (326, 662), (326, 692, 384, 696), (384, 724),
+    (222, 724), (222, 696), (282, 692, 282, 662), (282, 362), (282, 332, 222, 328),
+]
 
 
-def make_icon(size: int = 1024) -> None:
-    samples = 4
+def flatten(path: list, steps: int = 16) -> list:
+    points = []
+    for item in path:
+        if len(item) == 2:
+            points.append(item)
+            continue
+        start, control, end = points[-1], item[:2], item[2:]
+        for i in range(1, steps + 1):
+            t = i / steps
+            points.append(lerp(lerp(start, control, t), lerp(control, end, t), t))
+    return points
+
+
+def row_coverage(outline: list, y: int, size: int, samples: int = 8) -> list:
+    """How much of each pixel in row y the outline covers, from 0 to 1."""
+    row = [0.0] * size
+    for k in range(samples):
+        sy = y + (k + 0.5) / samples
+        hits = sorted(
+            x1 + (sy - y1) * (x2 - x1) / (y2 - y1)
+            for (x1, y1), (x2, y2) in zip(outline, outline[1:] + outline[:1])
+            if (y1 <= sy) != (y2 <= sy)
+        )
+        for left, right in zip(hits[::2], hits[1::2]):
+            for x in range(int(left), min(math.ceil(right), size)):
+                row[x] += (min(right, x + 1) - max(left, x)) / samples
+    return row
+
+
+def make_icon() -> None:
+    """A serif M on graph paper: M for Markdown, the grid for mathematics."""
+    size = 1024
+    paper_top, paper_bottom = (255, 255, 255), (238, 242, 246)
+    grid, ink = (211, 221, 232), (29, 36, 48)
+    # Eight cells of 103 across the tile, with lines 7 wide.
+    line = [any(abs(v + 0.5 - (100 + 103 * k)) <= 3.5 for k in range(1, 8)) for v in range(size)]
+    tile, letter = tile_outline(), flatten(LETTER_M)
     buf = bytearray(size * size * 4)
-    half = size / 2
-    radius = size * 0.22
-    circle_r = size * 0.31
-    # nabla pointing up
-    top = (size * 0.50, size * 0.34)
-    left = (size * 0.33, size * 0.67)
-    right = (size * 0.67, size * 0.67)
-    ink = (28, 23, 20, 255)
-    paper = (246, 241, 231, 255)
-    seal = (143, 61, 43, 255)
     for y in range(size):
+        paper = lerp(paper_top, paper_bottom, min(max((y - 100) / 824, 0), 1))
+        tile_row, letter_row = row_coverage(tile, y, size), row_coverage(letter, y, size)
         for x in range(size):
-            acc = [0, 0, 0, 0]
-            for sy in range(samples):
-                for sx in range(samples):
-                    px = x + (sx + 0.5) / samples
-                    py = y + (sy + 0.5) / samples
-                    color = (0, 0, 0, 0)
-                    dist = sd_round_box(px - half, py - half, half, radius)
-                    if dist < 0.6:
-                        color = ink
-                        if math.hypot(px - half, py - half) <= circle_r:
-                            color = paper
-                            if point_in_triangle(px, py, top, left, right):
-                                color = seal
-                    acc[0] += color[0]
-                    acc[1] += color[1]
-                    acc[2] += color[2]
-                    acc[3] += color[3]
-            n = samples * samples
+            if tile_row[x] <= 0:
+                continue
+            color = lerp(grid if line[x] or line[y] else paper, ink, min(letter_row[x], 1))
             i = (y * size + x) * 4
-            buf[i : i + 4] = bytes(round(c / n) for c in acc)
+            buf[i : i + 4] = bytes([*(round(c) for c in color), round(255 * min(tile_row[x], 1))])
     write_png(ROOT / "build" / "icon.png", size, size, bytes(buf))
 
 
